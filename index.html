@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rooftop Solar Estimator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+
+<header class="top-bar">
+  <div class="brand">
+    <span class="brand-mark">☀</span>
+    <div>
+      <h1>Rooftop Solar Estimator</h1>
+      <p class="tagline">Building footprint → panel count → energy yield → cost, from open satellite &amp; climate data</p>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow">Trace a roof · get a full feasibility report</span>
+    <h2 class="hero-title">Draw the roof in Google Earth. <span class="accent">This app does the engineering.</span></h2>
+    <div class="hero-steps">
+      <div class="hero-step"><span class="hs-num">1</span><span>Outline the rooftop in Google Earth &amp; export as KML</span></div>
+      <div class="hero-step"><span class="hs-num">2</span><span>Drop the KML + coordinates in below</span></div>
+      <div class="hero-step"><span class="hs-num">3</span><span>Get panel count, energy yield, cost &amp; a downloadable report</span></div>
+    </div>
+  </div>
+</section>
+
+<main class="grid">
+
+  <!-- INPUT PANEL -->
+  <section class="panel input-panel" id="input-panel">
+    <h2><span class="step">01</span> Site &amp; footprint</h2>
+
+    <div class="field-row">
+      <label>Latitude
+        <input type="number" id="lat" step="0.000001" placeholder="e.g. 12.971600">
+      </label>
+      <label>Longitude
+        <input type="number" id="lon" step="0.000001" placeholder="e.g. 77.594600">
+      </label>
+    </div>
+
+    <label class="file-field">
+      Building footprint (KML)
+      <input type="file" id="kmlFile" accept=".kml">
+      <span class="file-hint" id="kmlHint">Export the rooftop outline as a KML from Google Earth (draw a polygon → Save Place As → .kml)</span>
+    </label>
+
+    <div id="map"></div>
+    <div class="readout-line" id="areaReadout">Footprint area — awaiting KML</div>
+
+    <h2><span class="step">02</span> System assumptions</h2>
+    <div class="field-row">
+      <label>Panel wattage (W)
+        <input type="number" id="panelW" value="550">
+      </label>
+      <label>Panel size (m²)
+        <input type="number" id="panelArea" value="2.58" step="0.01">
+      </label>
+    </div>
+    <div class="field-row">
+      <label>Usable roof factor
+        <input type="range" id="packing" min="0.3" max="0.9" step="0.05" value="0.65">
+        <span id="packingVal">65%</span>
+      </label>
+      <label>Performance ratio base
+        <input type="range" id="prBase" min="0.6" max="0.9" step="0.01" value="0.78">
+        <span id="prVal">78%</span>
+      </label>
+    </div>
+
+    <h2><span class="step">03</span> Cost inputs</h2>
+    <div class="field-row">
+      <label>Installed cost ($/W)
+        <input type="number" id="costPerWatt" value="0.80" step="0.01">
+      </label>
+      <label>Electricity tariff ($/kWh)
+        <input type="number" id="tariff" value="0.12" step="0.01">
+      </label>
+    </div>
+
+    <h2><span class="step">04</span> Compare with actual system <span class="optional-tag">optional</span></h2>
+    <p class="section-hint">Already have solar installed on this roof (or a demo building)? Enter the real numbers to see how they stack up against the model's estimate.</p>
+    <div class="field-row">
+      <label>Actual panels installed
+        <input type="number" id="actualPanels" placeholder="e.g. 340">
+      </label>
+      <label>Actual annual generation (kWh)
+        <input type="number" id="actualAnnualKWh" placeholder="e.g. 271500">
+      </label>
+    </div>
+
+    <button id="runBtn" class="run-btn" disabled>Run estimate</button>
+    <p class="status" id="statusMsg">Enter coordinates and upload a KML footprint to begin.</p>
+  </section>
+
+  <!-- RESULTS -->
+  <section class="panel results-panel" id="results-panel" hidden>
+    <h2><span class="step">04</span> Results</h2>
+
+    <div class="headline-card">
+      <span class="headline-label">Estimated annual generation</span>
+      <span class="headline-value" id="hAnnual">—</span>
+      <span class="headline-sub" id="hAnnualSub">—</span>
+    </div>
+
+    <div class="compare-card" id="compareCard" hidden>
+      <span class="group-title" style="margin-top:0">Model estimate vs actual installed system</span>
+      <div class="compare-grid">
+        <div class="compare-col">
+          <span class="compare-col-label">Estimated (model)</span>
+          <span class="compare-row"><b id="cEstPanels">—</b> panels</span>
+          <span class="compare-row"><b id="cEstCap">—</b> kW</span>
+          <span class="compare-row"><b id="cEstAnnual">—</b> kWh/yr</span>
+          <span class="compare-row"><b id="cEstYield">—</b> kWh/kWp/yr</span>
+        </div>
+        <div class="compare-col actual">
+          <span class="compare-col-label">Actual installed</span>
+          <span class="compare-row"><b id="cActPanels">—</b> panels</span>
+          <span class="compare-row"><b id="cActCap">—</b> kW</span>
+          <span class="compare-row"><b id="cActAnnual">—</b> kWh/yr</span>
+          <span class="compare-row"><b id="cActYield">—</b> kWh/kWp/yr</span>
+        </div>
+      </div>
+      <p class="compare-delta" id="compareDelta"></p>
+    </div>
+
+    <h3 class="group-title">System</h3>
+    <div class="meter-grid">
+      <div class="meter"><span class="meter-icon">▦</span><span class="meter-label">Panels installable</span><span class="meter-value" id="mPanels">—</span></div>
+      <div class="meter"><span class="meter-icon">⚡</span><span class="meter-label">System capacity</span><span class="meter-value" id="mCapacity">—</span></div>
+      <div class="meter"><span class="meter-icon">▢</span><span class="meter-label">Usable roof area</span><span class="meter-value" id="mUsable">—</span></div>
+    </div>
+
+    <h3 class="group-title">Energy</h3>
+    <div class="meter-grid">
+      <div class="meter"><span class="meter-icon">☼</span><span class="meter-label">Avg. daily output</span><span class="meter-value" id="mDaily">—</span></div>
+      <div class="meter"><span class="meter-icon">🗲</span><span class="meter-label">Avg. monthly output</span><span class="meter-value" id="mMonthly">—</span></div>
+      <div class="meter"><span class="meter-icon">◔</span><span class="meter-label">Peak sun hours (avg)</span><span class="meter-value" id="mPeakSun">—</span></div>
+      <div class="meter"><span class="meter-icon">▲</span><span class="meter-label">Best month</span><span class="meter-value" id="mBest">—</span></div>
+      <div class="meter"><span class="meter-icon">▼</span><span class="meter-label">Weakest month</span><span class="meter-value" id="mWorst">—</span></div>
+    </div>
+
+    <h3 class="group-title">Cost &amp; savings</h3>
+    <div class="meter-grid">
+      <div class="meter"><span class="meter-icon">$</span><span class="meter-label">Estimated system cost</span><span class="meter-value" id="mCost">—</span></div>
+      <div class="meter"><span class="meter-icon">↺</span><span class="meter-label">Annual bill savings</span><span class="meter-value" id="mSavings">—</span></div>
+      <div class="meter"><span class="meter-icon">⏱</span><span class="meter-label">Simple payback</span><span class="meter-value" id="mPayback">—</span></div>
+    </div>
+
+    <h3 class="group-title">Environmental impact</h3>
+    <div class="meter-grid">
+      <div class="meter"><span class="meter-icon">🌍</span><span class="meter-label">CO₂ avoided / year</span><span class="meter-value" id="mCO2">—</span></div>
+      <div class="meter"><span class="meter-icon">🌳</span><span class="meter-label">Equivalent trees planted</span><span class="meter-value" id="mTrees">—</span></div>
+      <div class="meter"><span class="meter-icon">🚗</span><span class="meter-label">Car-km offset / year</span><span class="meter-value" id="mCar">—</span></div>
+    </div>
+
+    <h3>Monthly generation (long-term climatology)</h3>
+    <canvas id="monthlyChart" height="110"></canvas>
+
+    <h3>Monthly solar irradiance &amp; temperature</h3>
+    <canvas id="climateChart" height="110"></canvas>
+
+    <h3>Month-by-month breakdown</h3>
+    <div class="table-scroll"><table class="data-table" id="monthlyTable"></table></div>
+
+    <div class="report-actions">
+      <button id="downloadPdf">⬇ Download PDF report</button>
+      <button id="downloadCsv">⬇ Download CSV data</button>
+    </div>
+
+    <p class="disclaimer" id="disclaimer"></p>
+  </section>
+
+</main>
+
+<footer>
+  Data: <a href="https://power.larc.nasa.gov/" target="_blank" rel="noopener">NASA POWER</a> (solar irradiance &amp; temperature climatology, free public API, no key). Building footprint from user-supplied KML. Panel counts and yields are engineering estimates — confirm with a site survey and a licensed installer before purchase.
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
